@@ -19,6 +19,7 @@ package manager
 import (
 	"testing"
 
+	batchv1 "k8s.io/api/batch/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -53,6 +54,8 @@ func renderManifests(t *testing.T, overrides addonfactory.Values) []runtime.Obje
 
 type kustomizeObjects struct {
 	deployment, serviceAccount, crd bool
+	// jobs lists the Jobs that run as the kustomize-controller ServiceAccount.
+	jobs []string
 	// bindings lists the ClusterRoleBindings that name the kustomize-controller ServiceAccount.
 	bindings []string
 	// helmBindings lists the ClusterRoleBindings that name the helm-controller ServiceAccount.
@@ -75,6 +78,14 @@ func findKustomizeObjects(t *testing.T, objs []runtime.Object) kustomizeObjects 
 			out.serviceAccount = true
 		case kind == "CustomResourceDefinition" && m.GetName() == "kustomizations.kustomize.toolkit.fluxcd.io":
 			out.crd = true
+		case kind == "Job":
+			job, ok := obj.(*batchv1.Job)
+			if !ok {
+				t.Fatalf("Job %s decoded as %T", m.GetName(), obj)
+			}
+			if job.Spec.Template.Spec.ServiceAccountName == "kustomize-controller" {
+				out.jobs = append(out.jobs, job.Name)
+			}
 		case kind == "ClusterRoleBinding":
 			crb, ok := obj.(*rbacv1.ClusterRoleBinding)
 			if !ok {
@@ -100,11 +111,18 @@ func TestKustomizeControllerOffByDefault(t *testing.T) {
 	for name, overrides := range map[string]addonfactory.Values{
 		"default":      {},
 		"multitenancy": {"multitenancy": map[string]any{"enabled": true, "privileged": false}},
+		"crd migration": {
+			"multitenancy": map[string]any{"enabled": true, "privileged": false},
+			"crds":         map[string]any{"migration": map[string]any{"enabled": true}},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := findKustomizeObjects(t, renderManifests(t, overrides))
 			if got.deployment || got.serviceAccount || got.crd {
 				t.Errorf("kustomize-controller rendered: deployment=%v serviceAccount=%v crd=%v", got.deployment, got.serviceAccount, got.crd)
+			}
+			if len(got.jobs) != 0 {
+				t.Errorf("Jobs still run as the kustomize-controller ServiceAccount: %v", got.jobs)
 			}
 			if len(got.bindings) != 0 {
 				t.Errorf("ClusterRoleBindings still name the kustomize-controller ServiceAccount: %v", got.bindings)

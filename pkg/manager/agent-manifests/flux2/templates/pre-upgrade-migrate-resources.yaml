@@ -1,4 +1,5 @@
-{{- if .Values.crds.migration.enabled -}}
+{{- /* The migration Job runs as the kustomize-controller ServiceAccount, so it needs that controller. */ -}}
+{{- if and .Values.crds.migration.enabled .Values.kustomizeController.create -}}
 {{- if and .Values.rbac.create .Values.multitenancy.enabled (not .Values.multitenancy.privileged) }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
