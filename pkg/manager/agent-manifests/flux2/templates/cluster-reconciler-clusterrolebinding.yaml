@@ -17,9 +17,11 @@ roleRef:
   kind: ClusterRole
   name: {{ .Values.rbac.roleRef.name }}
 subjects:
+{{- if .Values.kustomizeController.create }}
 - kind: ServiceAccount
   name: kustomize-controller
   namespace: {{ .Release.Namespace }}
+{{- end }}
 - kind: ServiceAccount
   name: helm-controller
   namespace: {{ .Release.Namespace }}
